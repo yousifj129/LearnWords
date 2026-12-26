@@ -6,7 +6,7 @@ from typing import List, Dict
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, 
                               QHBoxLayout, QLineEdit, QPushButton, QTextEdit, 
                               QLabel, QMessageBox)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 import pyttsx3 
 from Word import Word
 from QuizWindow import QuizWindow
@@ -25,7 +25,12 @@ class MainWind(QMainWindow):
         self.words_file = Path(wordsFile)
         self.learned_words: Dict = self.load_words()
         self.currentWord = ""
-        self.destroyed.connect(self.save_words)
+        self.pending_additions = 0
+        self.save_timer = QTimer(self)
+        self.save_timer.setSingleShot(True)
+        self.save_timer.setInterval(3000)
+        self.save_timer.timeout.connect(self.flush_pending_words)
+        app.aboutToQuit.connect(self.flush_pending_words)
         # Set up the UI
         self.setup_ui()
     def setup_ui(self):
@@ -92,9 +97,37 @@ class MainWind(QMainWindow):
                 return {}
         return {}
     
+    def queue_word_save(self):
+        """Write once per ten additions or three seconds after the first."""
+        self.pending_additions += 1
+        if self.pending_additions >= 10:
+            self.flush_pending_words()
+        elif not self.save_timer.isActive():
+            self.save_timer.start()
+
+    def flush_pending_words(self):
+        if not self.pending_additions:
+            return True
+        self.save_timer.stop()
+        try:
+            self.save_words()
+        except OSError as error:
+            QMessageBox.warning(self, "Save failed", f"Could not save words: {error}")
+            return False
+        return True
+
+    def closeEvent(self, event):
+        if not self.flush_pending_words():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
     def save_words(self):
         """Save learned words to JSON file."""
         self.words_file.write_text(json.dumps(self.learned_words))
+        self.pending_additions = 0
+        self.save_timer.stop()
+
     def read_word(self):
         word = self.currentWord
         self.speechEngine.say(word)
@@ -134,8 +167,7 @@ class MainWind(QMainWindow):
                 "examples": examplesList
             }
             
-            # Save to file
-            self.save_words()
+            self.queue_word_save()
             
             # Display word information
             self.display_word_info(word_text)
@@ -184,8 +216,7 @@ class MainWind(QMainWindow):
                 "examples": examplesList
             }
             
-            # Save to file
-            self.save_words()
+            self.queue_word_save()
             
             # Display word information
             self.display_word_info(word_text)
