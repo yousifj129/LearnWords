@@ -94,7 +94,7 @@ class SettingsWindow(QMainWindow):
         elif self.sender() == self.words_file_button:
             # open a file dialog to select the words file (json or txt)
             words_file, _ = QFileDialog.getOpenFileName(self, "Select Words File", "", "JSON and Text Files (*.json *.txt)")
-            if words_file:
+            if words_file and self.mainwind.flush_pending_words():
                 self.settings["wordsFile"] = words_file
                 self.words_file_edit.setText(words_file)
                 self.mainwind.words_file = Path(words_file)
